@@ -17,7 +17,7 @@ internal static class Program
     };
 
     internal static string ResourceSuffix { get; private set; } = ".resources";
-    internal static (byte Major, byte Minor) LanguageVersion { get; private set; } // 0 = latest
+    internal static (byte Major, byte Minor) LanguageVersion { get; private set; } = (byte.MaxValue, byte.MaxValue);
     internal static string LanguageVersionString => $"C# {LanguageVersion.Major}.{LanguageVersion.Minor}";
 
     private static int Main(string[] args)
