@@ -76,10 +76,10 @@ public static class CSharpCodeGeneratorPatches
         );
 
     private static readonly FieldInfo OutputField =
-        AccessTools.Field(GeneratorType, "output");
+        AccessTools.Field(GeneratorType, "_output");
 
     private static readonly FieldInfo GeneratingForLoopField =
-        AccessTools.Field(GeneratorType, "generatingForLoop");
+        AccessTools.Field(GeneratorType, "_generatingForLoop");
 
     private static string IteratorsNotSupportedMessage =>
         $"Iterators/yielding (C# 2.0) are not supported in {Program.LanguageVersionString}";
@@ -364,7 +364,7 @@ public static class CSharpCodeGeneratorPatches
 
 
         [SuppressMessage("ReSharper", "InconsistentNaming")]
-        private static void Prefix(CodeMethodReturnStatement e, IndentedTextWriter ___output, object __instance)
+        private static void Prefix(CodeMethodReturnStatement e, IndentedTextWriter ____output, object __instance)
         {
             if (e is not CodeMethodYieldReturnStatement)
                 return;
@@ -380,7 +380,7 @@ public static class CSharpCodeGeneratorPatches
                 );
             }
 
-            ___output.Write("yield ");
+            ____output.Write("yield ");
         }
     }
 

@@ -8,9 +8,8 @@ using Microsoft.CSharp;
 
 namespace EmbeddedResourceGenerator;
 
-internal static class Program
+internal static partial class Program
 {
-    // todo tbh replace the whole LINQ chain in the generator with a custom enumerator to allow <3.0 to function
     internal static readonly CodeGeneratorOptions GeneratorOptions = new()
     {
         BracingStyle = "C"
@@ -73,7 +72,7 @@ internal static class Program
                 args.IndexOf(languageVersionFlag) is not -1
                     and var languageVersionIndex
                 && args.Length > languageVersionIndex
-                && Regex.Match(args[languageVersionIndex + 1], @"^(?<Major>\d+)\.(?<Minor>\d+)$")
+                && LanguageVersionRegex().Match(args[languageVersionIndex + 1])
                     is { Success: true } versionMatch
                 && byte.TryParse(versionMatch.Groups["Major"].Value, out var major)
                 && byte.TryParse(versionMatch.Groups["Minor"].Value, out var minor)
@@ -87,7 +86,7 @@ internal static class Program
 
         var originalCulture = CultureInfo.CurrentUICulture;
 
-        string[] unmatchable;
+        string[]? unmatchable;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
@@ -130,7 +129,7 @@ internal static class Program
                     new CodeConditionStatement(
                         new CodeMethodInvokeExpression(
                             new CodeMethodReferenceExpression(
-                                new CodeTypeReferenceExpression(typeof(object)),
+                                null,
                                 nameof(ReferenceEquals)
                             ),
                             field,
@@ -166,7 +165,7 @@ internal static class Program
         }
 
         // ReSharper disable once InvertIf
-        if (unmatchable.Length > 0)
+        if (unmatchable?.Length > 0)
         {
             Console.Error.WriteLine("Some resource names cannot be represented as identifiers:");
 
@@ -176,4 +175,7 @@ internal static class Program
 
         return 0;
     }
+
+    [GeneratedRegex(@"^(?<Major>\d+)\.(?<Minor>\d+)$")]
+    private static partial Regex LanguageVersionRegex();
 }

@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net48</TargetFramework>
+        <TargetFramework>net10.0-windows</TargetFramework>
+        <UseWindowsForms>true</UseWindowsForms>
         <OutputType>Exe</OutputType>
         <RootNamespace>EmbeddedResourceGenerator</RootNamespace>
         <AssemblyName>EmbeddedResourceGenerator</AssemblyName>
@@ -38,14 +39,10 @@
         <NoWarn>$(NoWarn);MSB3277;CS0162</NoWarn>
     </PropertyGroup>
 
-    <ItemGroup>
-        <Reference Include="System.Design"/>
-    </ItemGroup>
-
     <!-- nuget refs -->
     <ItemGroup>
         <PackageReference Include="Lib.Harmony" Version="2.4.3"/>
-        <PackageReference Include="PolySharp" Version="1.16.0">
+        <PackageReference Include="PolySharp" Version="1.17.1">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
