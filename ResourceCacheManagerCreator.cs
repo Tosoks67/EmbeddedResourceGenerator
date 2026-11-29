@@ -22,6 +22,7 @@ public static class ResourceCacheManagerCreator
     private const string InternalGetResourceSetMethod = "InternalGetResourceSet";
     private const string FallbackCulturesMethod = "FallbackCultures";
     private const string ReleaseAllResourcesMethod = nameof(ResourceManager.ReleaseAllResources);
+    private const string GetResourceAssembliesMethod = "GetResourceAssemblies";
 
     private static readonly CodeFieldReferenceExpression ResourceAssembliesField =
         new(null, ResourceAssembliesFieldName);
@@ -74,6 +75,7 @@ public static class ResourceCacheManagerCreator
                                     InitExpression = new CodeObjectCreateExpression(typeof(object))
                                 },
                                 GetConstructor(),
+                                GetGetResourceAssembliesMethod(),
                                 GetInternalGetResourceSetMethod(),
                                 GetFallbackCulturesMethod(),
                                 GetReleaseAllResourcesMethod()
@@ -100,11 +102,6 @@ public static class ResourceCacheManagerCreator
         var baseNameArg = new CodeArgumentReferenceExpression(baseNameArgName);
         var assemblyArg = new CodeArgumentReferenceExpression(assemblyArgName);
 
-        const string prefixVarName = "prefix";
-        const string invariantNameVarName = "invariantName";
-        var prefixVar = new CodeVariableReferenceExpression(prefixVarName);
-        var invariantNameVar = new CodeVariableReferenceExpression(invariantNameVarName);
-
         return new CodeConstructor
         {
             Attributes = MemberAttributes.Public,
@@ -117,6 +114,58 @@ public static class ResourceCacheManagerCreator
             {
                 baseNameArg,
                 assemblyArg
+            },
+            Statements =
+            {
+                new CodeAssignStatement(
+                    ResourceAssembliesField,
+                    new CodeObjectCreateExpression(
+                        typeof(ResourceAssembliesFieldType),
+                        new CodeMethodInvokeExpression(
+                            null,
+                            GetResourceAssembliesMethod,
+                            baseNameArg,
+                            assemblyArg
+                        )
+                    )
+                )
+            }
+        };
+    }
+
+    private static CodeMemberMethod GetGetResourceAssembliesMethod()
+    {
+        const string baseNameArgName = "baseName";
+        const string assemblyArgName = "assembly";
+        var baseNameArg = new CodeArgumentReferenceExpression(baseNameArgName);
+        var assemblyArg = new CodeArgumentReferenceExpression(assemblyArgName);
+
+        const string prefixVarName = "prefix";
+        const string invariantNameVarName = "invariantName";
+        var prefixVar = new CodeVariableReferenceExpression(prefixVarName);
+        var invariantNameVar = new CodeVariableReferenceExpression(invariantNameVarName);
+
+        const string nameIterationVarName = "name";
+        const string cultureIterationVarName = "culture";
+        const string streamIterationVarName = "stream";
+        var nameIterationVar = new CodeVariableReferenceExpression(nameIterationVarName);
+        var cultureIterationVar = new CodeVariableReferenceExpression(cultureIterationVarName);
+        var streamIterationVar = new CodeVariableReferenceExpression(streamIterationVarName);
+
+        var ordinalStringComparison = new CodeFieldReferenceExpression(
+            new CodeTypeReferenceExpression(typeof(StringComparison)),
+            nameof(StringComparison.Ordinal)
+        );
+
+        return new CodeMemberMethod
+        {
+            Attributes = MemberAttributes.Private | MemberAttributes.Static,
+            ReturnType = new CodeTypeReference(typeof(IEnumerable<KeyValuePair<CultureInfo, ResourceSet>>)),
+            Name = GetResourceAssembliesMethod,
+            Parameters =
+            {
+                new CodeParameterDeclarationExpression(typeof(string), baseNameArgName),
+                new CodeParameterDeclarationExpression(typeof(Assembly), assemblyArgName)
             },
             Statements =
             {
@@ -138,227 +187,126 @@ public static class ResourceCacheManagerCreator
                         new CodePrimitiveExpression(Program.ResourceSuffix)
                     )
                 ),
-                new CodeAssignStatement(
-                    ResourceAssembliesField,
-                    new CodeObjectCreateExpression(
-                        typeof(ResourceAssembliesFieldType),
-                        new CodeMethodInvokeExpression(
-                            new CodeMethodInvokeExpression(
-                                new CodeMethodInvokeExpression(
-                                    new CodeMethodInvokeExpression(
-                                        new CodeMethodInvokeExpression(
-                                            assemblyArg,
-                                            nameof(Assembly.GetManifestResourceNames)
-                                        ),
-                                        nameof(Enumerable.Where),
-                                        GetResourceNameCheckLambda()
-                                    ),
-                                    nameof(Enumerable.Select),
-                                    GetResourceLoadLambda()
-                                ),
-                                nameof(Enumerable.Where),
-                                GetTupleCheckLambda()
-                            ),
-                            nameof(Enumerable.Select),
-                            GetTupleToPairLambda()
-                        )
-                    )
-                )
-            }
-        };
-
-        CodeLambdaExpression GetResourceNameCheckLambda()
-        {
-            const string nameArgName = "name";
-            var nameArg = new CodeArgumentReferenceExpression(nameArgName);
-
-            var ordinalStringComparison = new CodeFieldReferenceExpression(
-                new CodeTypeReferenceExpression(typeof(StringComparison)),
-                nameof(StringComparison.Ordinal)
-            );
-
-            return new CodeLambdaExpression(
-                new CodeBinaryOperatorExpression(
-                    new CodeMethodInvokeExpression(
-                        nameArg,
-                        nameof(string.StartsWith),
-                        prefixVar,
-                        ordinalStringComparison
+                new CodeEnumerableIterationStatement(
+                    (
+                        new CodeTypeReference(typeof(string)),
+                        nameIterationVarName
                     ),
-                    CodeBinaryOperatorType.BooleanAnd,
                     new CodeMethodInvokeExpression(
-                        nameArg,
-                        nameof(string.EndsWith),
-                        new CodePrimitiveExpression(Program.ResourceSuffix),
-                        ordinalStringComparison
+                        assemblyArg,
+                        nameof(Assembly.GetManifestResourceNames)
                     )
                 )
-            )
-            {
-                Parameters =
                 {
-                    new CodeParameterDeclarationExpression(typeof(string), nameArgName)
-                }
-            };
-        }
-
-        CodeLambdaExpression GetResourceLoadLambda()
-        {
-            const string nameArgName = "name";
-            var nameArg = new CodeArgumentReferenceExpression(nameArgName);
-
-            const string cultureVarName = "culture";
-            var cultureVar = new CodeVariableReferenceExpression(cultureVarName);
-
-            var tupleCreateMethod = new CodeMethodReferenceExpression(
-                new CodeTypeReferenceExpression(typeof(ValueTuple)),
-                nameof(ValueTuple.Create),
-                new CodeTypeReference(typeof(CultureInfo)),
-                new CodeTypeReference(typeof(Stream))
-            );
-
-            return new CodeLambdaExpression(
-                new CodeVariableDeclarationStatement(typeof(CultureInfo), cultureVarName),
-                new CodeTryCatchFinallyStatement(
-                    [
-                        new CodeAssignStatement(
-                            cultureVar,
-                            new CodeTernaryExpression(
+                    Statements =
+                    {
+                        new CodeConditionStatement(
+                            new CodeNegateExpression(
                                 new CodeBinaryOperatorExpression(
-                                    nameArg,
-                                    CodeBinaryOperatorType.ValueEquality,
-                                    invariantNameVar
-                                ),
-                                new CodePropertyReferenceExpression(
-                                    new CodeTypeReferenceExpression(typeof(CultureInfo)),
-                                    nameof(CultureInfo.InvariantCulture)
-                                ),
-                                new CodeMethodInvokeExpression(
-                                    new CodeTypeReferenceExpression(typeof(CultureInfo)),
-                                    nameof(CultureInfo.GetCultureInfo),
                                     new CodeMethodInvokeExpression(
-                                        nameArg,
-                                        nameof(string.Substring),
-                                        new CodePropertyReferenceExpression(
-                                            prefixVar,
-                                            nameof(string.Length)
-                                        ),
+                                        nameIterationVar,
+                                        nameof(string.StartsWith),
+                                        prefixVar,
+                                        ordinalStringComparison
+                                    ),
+                                    CodeBinaryOperatorType.BooleanAnd,
+                                    new CodeMethodInvokeExpression(
+                                        nameIterationVar,
+                                        nameof(string.EndsWith),
+                                        new CodePrimitiveExpression(Program.ResourceSuffix),
+                                        ordinalStringComparison
+                                    )
+                                )
+                            ),
+                            new CodeIterationContinueStatement()
+                        ),
+                        new CodeVariableDeclarationStatement(
+                            new CodeTypeReference(typeof(CultureInfo)),
+                            cultureIterationVarName
+                        ),
+                        new CodeTryCatchFinallyStatement(
+                            [
+                                new CodeAssignStatement(
+                                    cultureIterationVar,
+                                    new CodeTernaryExpression(
                                         new CodeBinaryOperatorExpression(
-                                            new CodePropertyReferenceExpression(
-                                                nameArg,
-                                                nameof(string.Length)
-                                            ),
-                                            CodeBinaryOperatorType.Subtract,
-                                            new CodePrimitiveExpression(Program.ResourceSuffix.Length + 2)
+                                            nameIterationVar,
+                                            CodeBinaryOperatorType.ValueEquality,
+                                            invariantNameVar
+                                        ),
+                                        new CodePropertyReferenceExpression(
+                                            new CodeTypeReferenceExpression(typeof(CultureInfo)),
+                                            nameof(CultureInfo.InvariantCulture)
+                                        ),
+                                        new CodeMethodInvokeExpression(
+                                            new CodeTypeReferenceExpression(typeof(CultureInfo)),
+                                            nameof(CultureInfo.GetCultureInfo),
+                                            new CodeMethodInvokeExpression(
+                                                nameIterationVar,
+                                                nameof(string.Substring),
+                                                new CodePropertyReferenceExpression(
+                                                    prefixVar,
+                                                    nameof(string.Length)
+                                                ),
+                                                new CodeBinaryOperatorExpression(
+                                                    new CodePropertyReferenceExpression(
+                                                        nameIterationVar,
+                                                        nameof(string.Length)
+                                                    ),
+                                                    CodeBinaryOperatorType.Subtract,
+                                                    new CodePrimitiveExpression(
+                                                        Program.ResourceSuffix.Length + 2
+                                                    )
+                                                )
+                                            )
                                         )
                                     )
                                 )
+                            ],
+                            [
+                                new CodeCatchClause(
+                                    string.Empty,
+                                    new CodeTypeReference(typeof(CultureNotFoundException))
+                                )
+                                {
+                                    Statements =
+                                    {
+                                        new CodeIterationContinueStatement()
+                                    }
+                                }
+                            ]
+                        ),
+                        new CodeVariableDeclarationStatement(
+                            new CodeTypeReference(typeof(Stream)),
+                            streamIterationVarName,
+                            new CodeMethodInvokeExpression(
+                                assemblyArg,
+                                nameof(Assembly.GetManifestResourceStream),
+                                nameIterationVar
+                            )
+                        ),
+                        new CodeConditionStatement(
+                            new CodeBinaryOperatorExpression(
+                                streamIterationVar,
+                                CodeBinaryOperatorType.ValueEquality,
+                                new CodePrimitiveExpression(null)
+                            ),
+                            new CodeIterationContinueStatement()
+                        ),
+                        new CodeMethodYieldReturnStatement(
+                            new CodeObjectCreateExpression(
+                                new CodeTypeReference(typeof(KeyValuePair<CultureInfo, ResourceSet>)),
+                                cultureIterationVar,
+                                new CodeObjectCreateExpression(
+                                    new CodeTypeReference(typeof(ResourceSet)),
+                                    streamIterationVar
+                                )
                             )
                         )
-                    ],
-                    [
-                        new CodeCatchClause
-                        {
-                            CatchExceptionType = new CodeTypeReference(typeof(CultureNotFoundException)),
-                            Statements =
-                            {
-                                new CodeMethodReturnStatement(
-                                    new CodeMethodInvokeExpression(
-                                        tupleCreateMethod,
-                                        new CodePrimitiveExpression(null),
-                                        new CodePrimitiveExpression(null)
-                                    )
-                                )
-                            }
-                        }
-                    ]
-                ),
-                new CodeMethodReturnStatement(
-                    new CodeMethodInvokeExpression(
-                        tupleCreateMethod,
-                        cultureVar,
-                        new CodeMethodInvokeExpression(
-                            assemblyArg,
-                            nameof(Assembly.GetManifestResourceStream),
-                            nameArg
-                        )
-                    )
-                )
-            )
-            {
-                Parameters =
-                {
-                    new CodeParameterDeclarationExpression(typeof(string), nameArgName)
+                    }
                 }
-            };
-        }
-
-        static CodeLambdaExpression GetTupleCheckLambda()
-        {
-            const string tupleArgName = "tuple";
-            var tupleArg = new CodeArgumentReferenceExpression(tupleArgName);
-
-            return new CodeLambdaExpression(
-                new CodeNegateExpression(
-                    new CodeBinaryOperatorExpression(
-                        new CodeBinaryOperatorExpression(
-                            new CodeFieldReferenceExpression(
-                                tupleArg,
-                                nameof(ValueTuple<,>.Item1)
-                            ),
-                            CodeBinaryOperatorType.ValueEquality,
-                            new CodePrimitiveExpression(null)
-                        ),
-                        CodeBinaryOperatorType.BooleanOr,
-                        new CodeBinaryOperatorExpression(
-                            new CodeFieldReferenceExpression(
-                                tupleArg,
-                                nameof(ValueTuple<,>.Item2)
-                            ),
-                            CodeBinaryOperatorType.ValueEquality,
-                            new CodePrimitiveExpression(null)
-                        )
-                    )
-                )
-            )
-            {
-                IsStatic = true,
-                Parameters =
-                {
-                    new CodeParameterDeclarationExpression(typeof(ValueTuple<CultureInfo, Stream>), tupleArgName)
-                }
-            };
-        }
-
-        static CodeLambdaExpression GetTupleToPairLambda()
-        {
-            const string tupleArgName = "tuple";
-            var tupleArg = new CodeArgumentReferenceExpression(tupleArgName);
-
-            return new CodeLambdaExpression(
-                new CodeObjectCreateExpression(
-                    typeof(KeyValuePair<CultureInfo, ResourceSet>),
-                    new CodeFieldReferenceExpression(
-                        tupleArg,
-                        nameof(ValueTuple<,>.Item1)
-                    ),
-                    new CodeObjectCreateExpression(
-                        typeof(ResourceSet),
-                        new CodeFieldReferenceExpression(
-                            tupleArg,
-                            nameof(ValueTuple<,>.Item2)
-                        )
-                    )
-                )
-            )
-            {
-                IsStatic = true,
-                Parameters =
-                {
-                    new CodeParameterDeclarationExpression(typeof(ValueTuple<CultureInfo, Stream>), tupleArgName)
-                }
-            };
-        }
+            }
+        };
     }
 
     private static CodeMemberMethod GetInternalGetResourceSetMethod()

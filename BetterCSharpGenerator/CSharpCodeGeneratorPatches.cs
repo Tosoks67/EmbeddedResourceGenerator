@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using Label = System.Reflection.Emit.Label;
 
 namespace EmbeddedResourceGenerator.BetterCSharpGenerator;
 
@@ -80,6 +81,9 @@ public static class CSharpCodeGeneratorPatches
     private static readonly FieldInfo GeneratingForLoopField =
         AccessTools.Field(GeneratorType, "generatingForLoop");
 
+    private static string IteratorsNotSupportedMessage =>
+        $"Iterators/yielding (C# 2.0) are not supported in {Program.LanguageVersionString}";
+
     [HarmonyPatch]
     [SuppressMessage("ReSharper", "UnusedMember.Local")]
     public static class GenerateStatementPatch
@@ -132,7 +136,9 @@ public static class CSharpCodeGeneratorPatches
             }
 
             var continuingLabel = generator.DefineLabel();
-            var joiningLabel = generator.DefineLabel();
+            var joiningLabel1 = generator.DefineLabel();
+            var joiningLabel2 = generator.DefineLabel();
+            var joiningLabel3 = generator.DefineLabel();
 
             var firstCheckInstruction = newInstructions[commentCheckIndex - 1];
             var firstCheckLabels = firstCheckInstruction.labels.ToArray();
@@ -145,7 +151,7 @@ public static class CSharpCodeGeneratorPatches
                     new CodeInstruction(OpCodes.Ldarg_1)
                         .WithLabels(firstCheckLabels),
                     new CodeInstruction(OpCodes.Isinst, typeof(CodeCustomBlockStatement)),
-                    new CodeInstruction(OpCodes.Brfalse_S, joiningLabel),
+                    new CodeInstruction(OpCodes.Brfalse_S, joiningLabel1),
 
                     new CodeInstruction(OpCodes.Ldarg_0),
                     new CodeInstruction(OpCodes.Dup),
@@ -163,9 +169,9 @@ public static class CSharpCodeGeneratorPatches
 
 
                     new CodeInstruction(OpCodes.Ldarg_1)
-                        .WithLabels(joiningLabel),
+                        .WithLabels(joiningLabel1),
                     new CodeInstruction(OpCodes.Isinst, typeof(CodeEnumerableIterationStatement)),
-                    new CodeInstruction(OpCodes.Brfalse_S, continuingLabel),
+                    new CodeInstruction(OpCodes.Brfalse_S, joiningLabel2),
 
                     new CodeInstruction(OpCodes.Ldarg_0),
                     new CodeInstruction(OpCodes.Dup),
@@ -176,6 +182,44 @@ public static class CSharpCodeGeneratorPatches
                         AccessTools.Method(
                             typeof(GenerateStatementPatch),
                             nameof(WriteEnumerableIterationStatement)
+                        )
+                    ),
+
+                    new CodeInstruction(OpCodes.Br, ifEndLabel),
+
+
+                    new CodeInstruction(OpCodes.Ldarg_1)
+                        .WithLabels(joiningLabel2),
+                    new CodeInstruction(OpCodes.Isinst, typeof(CodeIterationBreakStatement)),
+                    new CodeInstruction(OpCodes.Brfalse_S, joiningLabel3),
+
+                    new CodeInstruction(OpCodes.Ldarg_0),
+                    new CodeInstruction(OpCodes.Dup),
+                    new CodeInstruction(OpCodes.Ldfld, OutputField),
+                    new CodeInstruction(OpCodes.Ldarg_1),
+                    new CodeInstruction(OpCodes.Castclass, typeof(CodeIterationBreakStatement)),
+                    new CodeInstruction(OpCodes.Call,
+                        AccessTools.Method(
+                            typeof(GenerateStatementPatch),
+                            nameof(WriteIterationBreakStatement)
+                        )
+                    ),
+
+                    new CodeInstruction(OpCodes.Br, ifEndLabel),
+
+
+                    new CodeInstruction(OpCodes.Ldarg_1)
+                        .WithLabels(joiningLabel3),
+                    new CodeInstruction(OpCodes.Isinst, typeof(CodeIterationContinueStatement)),
+                    new CodeInstruction(OpCodes.Brfalse_S, continuingLabel),
+
+                    new CodeInstruction(OpCodes.Ldarg_0),
+                    new CodeInstruction(OpCodes.Dup),
+                    new CodeInstruction(OpCodes.Ldfld, OutputField),
+                    new CodeInstruction(OpCodes.Call,
+                        AccessTools.Method(
+                            typeof(GenerateStatementPatch),
+                            nameof(WriteIterationContinueStatement)
                         )
                     ),
 
@@ -253,6 +297,63 @@ public static class CSharpCodeGeneratorPatches
             output.Indent--;
             output.WriteLine("}");
         }
+
+        private static void WriteIterationBreakStatement(
+            object generator,
+            IndentedTextWriter output,
+            CodeIterationBreakStatement e)
+        {
+            if (!GeneratorType.IsInstanceOfType(generator))
+            {
+                Console.Error.WriteLine(
+                    $"""
+                     [{nameof(WriteIterationBreakStatement)}]
+                     {nameof(generator)} is of type
+                     {generator.GetType()}
+                     instead of
+                     {GeneratorType}
+                     """
+                );
+                return;
+            }
+
+            if (e is CodeMethodYieldBreakStatement)
+            {
+                if (Program.LanguageVersion.Major < 2)
+                {
+                    var errMsg = IteratorsNotSupportedMessage;
+
+                    GenerateStatementMethod.Invoke(generator, [new CodeCommentStatement(errMsg)]);
+
+                    throw new NotSupportedException(errMsg);
+                }
+
+                output.Write("yield ");
+            }
+
+            output.WriteLine("break;");
+        }
+
+        private static void WriteIterationContinueStatement(
+            object generator,
+            IndentedTextWriter output)
+        {
+            if (!GeneratorType.IsInstanceOfType(generator))
+            {
+                Console.Error.WriteLine(
+                    $"""
+                     [{nameof(WriteIterationContinueStatement)}]
+                     {nameof(generator)} is of type
+                     {generator.GetType()}
+                     instead of
+                     {GeneratorType}
+                     """
+                );
+                return;
+            }
+
+            output.WriteLine("continue;");
+        }
     }
 
     [HarmonyPatch]
@@ -262,7 +363,7 @@ public static class CSharpCodeGeneratorPatches
         private static MethodBase TargetMethod() => GenerateMethodReturnStatementMethod;
 
 
-        // ReSharper disable once InconsistentNaming
+        [SuppressMessage("ReSharper", "InconsistentNaming")]
         private static void Prefix(CodeMethodReturnStatement e, IndentedTextWriter ___output, object __instance)
         {
             if (e is not CodeMethodYieldReturnStatement)
@@ -270,7 +371,7 @@ public static class CSharpCodeGeneratorPatches
 
             if (Program.LanguageVersion.Major < 2)
             {
-                var errMsg = $"Iterators/yielding (C# 2.0) are not supported in {Program.LanguageVersionString}";
+                var errMsg = IteratorsNotSupportedMessage;
 
                 GenerateStatementMethod.Invoke(__instance, [new CodeCommentStatement(errMsg)]);
 

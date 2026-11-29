@@ -1,0 +1,3 @@
+﻿namespace EmbeddedResourceGenerator.BetterCSharpGenerator;
+
+public class CodeMethodYieldBreakStatement : CodeIterationBreakStatement;
