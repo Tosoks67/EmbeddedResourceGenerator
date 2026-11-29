@@ -2,6 +2,7 @@
 using System.CodeDom.Compiler;
 using System.Globalization;
 using System.Resources.Tools;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using Microsoft.CSharp;
 
@@ -9,24 +10,37 @@ namespace EmbeddedResourceGenerator;
 
 internal static class Program
 {
+    // todo tbh replace the whole LINQ chain in the generator with a custom enumerator to allow <3.0 to function
     internal static readonly CodeGeneratorOptions GeneratorOptions = new()
     {
         BracingStyle = "C"
     };
 
     internal static string ResourceSuffix { get; private set; } = ".resources";
+    internal static (byte Major, byte Minor) LanguageVersion { get; private set; } // 0 = latest
+    internal static string LanguageVersionString => $"C# {LanguageVersion.Major}.{LanguageVersion.Minor}";
 
     private static int Main(string[] args)
     {
+        const string languageVersionFlag = "--language-version";
+        const string resourceSuffixFlag = "--resource-suffix";
+        const string publicFlag = "--public";
+
         if (args.Length < 3)
         {
             Console.Error.WriteLine(
-                "Usage: EmbeddedResourceGenerator " +
-                "<input.resx> " +
-                "<namespace> " +
-                "<project folder> " +
-                "[is internal? = true]" +
-                "[resource files suffix = .resources]"
+                $"""
+                 Usage: {nameof(EmbeddedResourceGenerator)} <input.resx> <namespace> <project folder>
+
+                 Optional flags (specified AFTER the required arguments):
+                 {publicFlag} - if provided, generates the class as a public one, otherwise as an internal class    
+                 {resourceSuffixFlag} <string> - specifies the file name suffix the resource manager
+                     should search with for embedded resources
+                 {languageVersionFlag} <x.y> - specifies the C# language version this generator respects.
+                    All this does is remove things like the static keyword on lambdas before C# 9.0
+                    but it also may throw if you tried to yield inside an iterator before C# 2.0.
+                    Defaults to the latest version allowing everything
+                 """
             );
 
             return 1;
@@ -34,7 +48,7 @@ internal static class Program
 
         Console.WriteLine($"Started embedding resources via {nameof(EmbeddedResourceGenerator)}");
 
-        var harmony = new Harmony($"T67.{nameof(EmbeddedResourceGenerator)}");
+        var harmony = new Harmony($"Tosoks67.{nameof(EmbeddedResourceGenerator)}");
         harmony.PatchAll();
 
         var input = args[0];
@@ -42,12 +56,30 @@ internal static class Program
         var projectFolder = args[2];
 
         var firstNs = ns.Split('.').First();
+        var isInternal = true;
 
-        if (args.Length < 4 || !bool.TryParse(args[3], out var isInternal))
-            isInternal = true;
+        {
+            if (args.Contains(publicFlag))
+                isInternal = false;
 
-        if (args.Length >= 5)
-            ResourceSuffix = args[4];
+            if (
+                args.IndexOf(resourceSuffixFlag) is not -1
+                    and var resourceSuffixIndex
+                && args.Length > resourceSuffixIndex
+            )
+                ResourceSuffix = args[resourceSuffixIndex + 1];
+
+            if (
+                args.IndexOf(languageVersionFlag) is not -1
+                    and var languageVersionIndex
+                && args.Length > languageVersionIndex
+                && Regex.Match(args[languageVersionIndex + 1], @"^(?<Major>\d+)\.(?<Minor>\d+)$")
+                    is { Success: true } versionMatch
+                && byte.TryParse(versionMatch.Groups["Major"].Value, out var major)
+                && byte.TryParse(versionMatch.Groups["Minor"].Value, out var minor)
+            )
+                LanguageVersion = (major, minor);
+        }
 
         var className = Path.GetFileNameWithoutExtension(input);
 

@@ -67,6 +67,13 @@ public static class CSharpCodeGeneratorPatches
             [typeof(CodeTypeReference), typeof(string)]
         );
 
+    private static readonly MethodInfo QuoteSnippetStringVerbatimStyleMethod =
+        AccessTools.Method(
+            GeneratorType,
+            "QuoteSnippetStringVerbatimStyle",
+            [typeof(string)]
+        );
+
     private static readonly FieldInfo OutputField =
         AccessTools.Field(GeneratorType, "output");
 
@@ -256,10 +263,21 @@ public static class CSharpCodeGeneratorPatches
 
 
         // ReSharper disable once InconsistentNaming
-        private static void Prefix(CodeMethodReturnStatement e, IndentedTextWriter ___output)
+        private static void Prefix(CodeMethodReturnStatement e, IndentedTextWriter ___output, object __instance)
         {
             if (e is not CodeMethodYieldReturnStatement)
                 return;
+
+            if (Program.LanguageVersion.Major < 2)
+            {
+                var errMsg = $"Iterators/yielding (C# 2.0) are not supported in {Program.LanguageVersionString}";
+
+                GenerateStatementMethod.Invoke(__instance, [new CodeCommentStatement(errMsg)]);
+
+                throw new NotSupportedException(
+                    errMsg
+                );
+            }
 
             ___output.Write("yield ");
         }
@@ -395,10 +413,59 @@ public static class CSharpCodeGeneratorPatches
                 return;
             }
 
-            if (e.IsStatic)
+            if (Program.LanguageVersion.Major < 3)
+            {
+                if (Program.LanguageVersion.Major is 2)
+                {
+                    output.Write("delegate ");
+                    if (e.Parameters.Count > 0)
+                    {
+                        output.Write("(");
+                        OutputParametersMethod.Invoke(generator, [e.Parameters]);
+                        output.Write(")");
+                    }
+
+                    OutputStartingBraceMethod.Invoke(generator, null);
+                    output.Indent++;
+
+                    if (e is { IsExpressionLambda: true, Expression: not null })
+                        GenerateExpressionMethod.Invoke(
+                            generator,
+                            [
+                                new CodeMethodReturnStatement(
+                                    e.ReturnType is null
+                                        ? e.Expression
+                                        : new CodeCastExpression(
+                                            e.ReturnType,
+                                            e.Expression
+                                        )
+                                )
+                            ]
+                        );
+                    else
+                        GenerateStatementsMethod.Invoke(generator, [e.Statements]);
+
+                    output.Indent--;
+                    output.Write("}");
+                }
+                else
+                {
+                    var errMsg =
+                        $"{Program.LanguageVersionString} " +
+                        "doesn't support lambda expressions (C# 3.0) nor anonymous methods (C# 2.0)";
+
+                    output.Write("/* ");
+                    output.Write(QuoteSnippetStringVerbatimStyleMethod.Invoke(generator, [errMsg]));
+                    output.Write(" */");
+
+                    throw new NotSupportedException(errMsg);
+                }
+            }
+
+            if (e.IsStatic && Program.LanguageVersion.Major >= 9)
                 output.Write("static ");
 
-            if (e.ReturnType is not null)
+            if (e.ReturnType is not null && Program.LanguageVersion.Major >= 10)
                 OutputTypeMethod.Invoke(generator, [e.ReturnType]);
 
             output.Write("(");
@@ -415,6 +482,12 @@ public static class CSharpCodeGeneratorPatches
             else if (e.Expression is not null)
             {
                 output.Write(" (");
+                if (Program.LanguageVersion.Major < 10)
+                {
+                    OutputTypeMethod.Invoke(generator, [e.ReturnType]);
+                    output.Write(")(");
+                }
+
                 GenerateExpressionMethod.Invoke(generator, [e.Expression]);
                 output.Write(")");
             }

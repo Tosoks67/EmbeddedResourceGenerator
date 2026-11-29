@@ -31,6 +31,11 @@ public static class ResourceCacheManagerCreator
 
     public static void CreateAndWrite(string folder, string ns)
     {
+        if (Program.LanguageVersion.Major < 2)
+            throw new NotSupportedException(
+                $"{Program.LanguageVersionString} is not supported as it's below C# 2.0"
+            );
+
         using var provider = new CSharpCodeProvider();
 
         var unit = new CodeCompileUnit
