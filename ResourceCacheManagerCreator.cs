@@ -157,6 +157,11 @@ public static class ResourceCacheManagerCreator
             nameof(StringComparison.Ordinal)
         );
 
+        var prefixVarLength = new CodePropertyReferenceExpression(
+            prefixVar,
+            nameof(string.Length)
+        );
+
         return new CodeMemberMethod
         {
             Attributes = MemberAttributes.Private | MemberAttributes.Static,
@@ -244,19 +249,20 @@ public static class ResourceCacheManagerCreator
                                             new CodeMethodInvokeExpression(
                                                 nameIterationVar,
                                                 nameof(string.Substring),
-                                                new CodePropertyReferenceExpression(
-                                                    prefixVar,
-                                                    nameof(string.Length)
-                                                ),
+                                                prefixVarLength,
                                                 new CodeBinaryOperatorExpression(
-                                                    new CodePropertyReferenceExpression(
-                                                        nameIterationVar,
-                                                        nameof(string.Length)
+                                                    new CodeBinaryOperatorExpression(
+                                                        new CodePropertyReferenceExpression(
+                                                            nameIterationVar,
+                                                            nameof(string.Length)
+                                                        ),
+                                                        CodeBinaryOperatorType.Subtract,
+                                                        new CodePrimitiveExpression(
+                                                            Program.ResourceSuffix.Length
+                                                        )
                                                     ),
                                                     CodeBinaryOperatorType.Subtract,
-                                                    new CodePrimitiveExpression(
-                                                        Program.ResourceSuffix.Length + 2
-                                                    )
+                                                    prefixVarLength
                                                 )
                                             )
                                         )
